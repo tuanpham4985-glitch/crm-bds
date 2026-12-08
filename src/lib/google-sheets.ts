@@ -3944,6 +3944,11 @@ export async function getChamCongNgoai(
   return rows
     .map(r => {
       const v = r.toObject();
+      const photo = str(v.hinh_anh);
+      // CHAM_CONG_NGOAI trên Sheet chỉ lưu dấu "Có ảnh" để tránh phình
+      // dữ liệu. Chỉ chuyển giá trị thực sự dùng được cho <img>; nếu không,
+      // UI sẽ coi như chưa có ảnh thay vì thử tải URL tên "Có ảnh".
+      const validPhoto = /^data:image\/[\w.+-]+;base64,/i.test(photo) || /^https?:\/\//i.test(photo);
       return {
         id:               str(v.id),
         id_nhan_vien:     str(v.id_nhan_vien),
@@ -3954,7 +3959,7 @@ export async function getChamCongNgoai(
         du_an_khach_hang: str(v.du_an_khach_hang),
         dia_diem:         str(v.dia_diem),
         ghi_chu:          str(v.ghi_chu),
-        hinh_anh:         str(v.hinh_anh) || undefined,
+        hinh_anh:         validPhoto ? photo : undefined,
         vi_tri_gps:       str(v.vi_tri_gps) || undefined,
         ql_truc_tiep:     str(v.ql_truc_tiep) || undefined,
         trang_thai:       (str(v.trang_thai) || 'cho_duyet') as ChamCongNgoai['trang_thai'],

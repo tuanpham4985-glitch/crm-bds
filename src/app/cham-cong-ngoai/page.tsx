@@ -60,6 +60,16 @@ function toMinutes(hhmm: string): number | null {
   return m ? Number(m[1]) * 60 + Number(m[2]) : null;
 }
 
+// Google Sheets có thể chỉ chứa dấu "Có ảnh" (không phải URL ảnh). Không
+// được đưa các giá trị dạng này vào src của <img>, nếu không trình duyệt sẽ
+// hiện ảnh lỗi thay vì placeholder bình thường.
+function isRenderableAttendancePhoto(value?: string): value is string {
+  return Boolean(value && (
+    /^data:image\/[\w.+-]+;base64,/i.test(value) ||
+    /^https?:\/\//i.test(value)
+  ));
+}
+
 // Cột "Thứ": "yyyy-MM-dd" → "Hai".."Bảy" / "Chủ Nhật" (tiêu đề cột đã là "Thứ"; tính theo UTC để không lệch múi giờ)
 const WEEKDAY_VN = ['Chủ Nhật', 'Hai', 'Ba', 'Tư', 'Năm', 'Sáu', 'Bảy'];
 function weekdayVN(ymd: string): string {
@@ -558,7 +568,7 @@ export default function ChamCongNgoaiPage() {
             {pendingAll.map(r => (
               <ApproveCard
                 key={r.id} record={r}
-                onPhoto={r.hinh_anh ? () => setLightbox(r.hinh_anh!) : undefined}
+                onPhoto={isRenderableAttendancePhoto(r.hinh_anh) ? () => setLightbox(r.hinh_anh!) : undefined}
                 onApprove={() => { setApproving({ id: r.id, action: 'da_duyet' }); setGhiChuDuyet(''); }}
                 onReject={() => { setApproving({ id: r.id, action: 'tu_choi' }); setGhiChuDuyet(''); }}
                 onDelete={() => handleDelete(r.id)}
@@ -579,7 +589,7 @@ export default function ChamCongNgoaiPage() {
             {pendingManaged.map(r => (
               <ApproveCard
                 key={r.id} record={r}
-                onPhoto={r.hinh_anh ? () => setLightbox(r.hinh_anh!) : undefined}
+                onPhoto={isRenderableAttendancePhoto(r.hinh_anh) ? () => setLightbox(r.hinh_anh!) : undefined}
                 onApprove={() => { setApproving({ id: r.id, action: 'da_duyet' }); setGhiChuDuyet(''); }}
                 onReject={() => { setApproving({ id: r.id, action: 'tu_choi' }); setGhiChuDuyet(''); }}
               />
@@ -600,7 +610,7 @@ export default function ChamCongNgoaiPage() {
               .filter(r => r.trang_thai !== 'cho_duyet')
               .map(r => (
                 <RecordCard key={r.id} record={r} showName
-                  onPhoto={r.hinh_anh ? () => setLightbox(r.hinh_anh!) : undefined}
+                  onPhoto={isRenderableAttendancePhoto(r.hinh_anh) ? () => setLightbox(r.hinh_anh!) : undefined}
                 />
               ))}
           </div>
@@ -620,7 +630,7 @@ export default function ChamCongNgoaiPage() {
               <RecordCard key={r.id} record={r}
                 showDelete={r.trang_thai === 'cho_duyet'}
                 onDelete={() => handleDelete(r.id)}
-                onPhoto={r.hinh_anh ? () => setLightbox(r.hinh_anh!) : undefined}
+                onPhoto={isRenderableAttendancePhoto(r.hinh_anh) ? () => setLightbox(r.hinh_anh!) : undefined}
               />
             ))}
           </div>
@@ -662,7 +672,7 @@ export default function ChamCongNgoaiPage() {
                 {allWindow.items.map(r => (
                   <RecordCard key={r.id} record={r} showName
                     showDelete onDelete={() => handleDelete(r.id)}
-                    onPhoto={r.hinh_anh ? () => setLightbox(r.hinh_anh!) : undefined} />
+                    onPhoto={isRenderableAttendancePhoto(r.hinh_anh) ? () => setLightbox(r.hinh_anh!) : undefined} />
                 ))}
               </div>
               {allWindow.totalPages > 1 && (
@@ -789,10 +799,10 @@ function RecordCard({ record, showDelete, onDelete, showName, onPhoto }: {
       </div>
 
       {/* GPS + photo row */}
-      {(record.vi_tri_gps || record.hinh_anh || record.anh_da_xoa) && (
+      {(record.vi_tri_gps || isRenderableAttendancePhoto(record.hinh_anh) || record.anh_da_xoa) && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
           {record.vi_tri_gps && <GpsChip gps={record.vi_tri_gps} />}
-          {record.hinh_anh && onPhoto && (
+          {isRenderableAttendancePhoto(record.hinh_anh) && onPhoto && (
             <img src={record.hinh_anh} alt="ảnh" onClick={onPhoto}
               style={{ height: 48, borderRadius: 6, cursor: 'zoom-in', objectFit: 'cover', border: '1px solid var(--border)' }} />
           )}
@@ -864,7 +874,7 @@ function ApproveCard({ record, onApprove, onReject, onDelete, onPhoto }: {
         </div>
 
         {/* Photo or placeholder */}
-        {record.hinh_anh ? (
+        {isRenderableAttendancePhoto(record.hinh_anh) ? (
           <img src={record.hinh_anh} alt="ảnh" onClick={onPhoto} title="Xem ảnh"
             style={{ width: 72, height: 72, borderRadius: 8, objectFit: 'cover', cursor: 'zoom-in', flexShrink: 0, border: '1px solid var(--border)' }} />
         ) : (
