@@ -770,10 +770,9 @@ export function getChamCongNgoai(
   qlTrucTiep?: string,
 ): Promise<ChamCongNgoai[]> {
   if (!isPostgresEnabled('attendance')) return GS.getChamCongNgoai(idNhanVien, qlTrucTiep);
-  return withPgFallback('attendance', 'getChamCongNgoai',
-    () => getAttendanceOutsideRepository().findAll(idNhanVien, qlTrucTiep),
-    () => GS.getChamCongNgoai(idNhanVien, qlTrucTiep),
-  );
+  // Không fallback sang Sheet khi PG lỗi: Sheet chỉ giữ dấu "Có ảnh", nên
+  // fallback sẽ làm mất ảnh Base64 khi tải lại danh sách mà không báo lỗi.
+  return getAttendanceOutsideRepository().findAll(idNhanVien, qlTrucTiep);
 }
 
 // NEON_TRANSFER_AUDIT P0 — /api/cham-cong-ngoai/pending-count chỉ cần 1 số
@@ -802,12 +801,17 @@ export function addChamCongNgoai(
   data: Omit<ChamCongNgoai, 'id' | 'created_at' | 'trang_thai' | 'nguoi_duyet' | 'ghi_chu_duyet'>,
 ): Promise<ChamCongNgoai> {
   if (!isPostgresEnabled('attendance')) return GS.addChamCongNgoai(data);
-  return withPgFallback('attendance', 'addChamCongNgoai',
-    async () => {
-      const created = await getAttendanceOutsideRepository().create(data);
-      await mirrorChamCongNgoaiToSheet(created, 'addChamCongNgoai');
-      return created;
-    },
+  const createInPostgres = async () => {
+    const created = await getAttendanceOutsideRepository().create(data);
+    await mirrorChamCongNgoaiToSheet(created, 'addChamCongNgoai');
+    return created;
+  };
+
+  // Không ghi đơn có ảnh vào Sheet khi PG lỗi: Sheet chỉ lưu dấu "Có ảnh"
+  // chứ không lưu file, khiến ảnh biến mất sau lần refresh tiếp theo.
+  if (data.hinh_anh) return createInPostgres();
+
+  return withPgFallback('attendance', 'addChamCongNgoai', createInPostgres,
     () => GS.addChamCongNgoai(data),
   );
 }
