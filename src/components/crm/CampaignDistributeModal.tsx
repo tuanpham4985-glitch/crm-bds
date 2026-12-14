@@ -111,7 +111,10 @@ export function CampaignDistributeModal({ customerIds, customerFilter, customerR
   // Sale đã tick nhưng bị bộ lọc ẩn VẪN được phân (báo rõ số đang ẩn).
   const activeSaleRegions = useMemo(() => listActiveSaleRegions(employees), [employees]);
   const [regionFilter, setRegionFilter] = useState('');
-  const visibleSales = filterSalesByRegion(eligibleSales, regionFilter);
+  const [saleSearch, setSaleSearch] = useState('');
+  const regionSales = filterSalesByRegion(eligibleSales, regionFilter);
+  const normalizeSaleName = (value: string) => value.toLocaleLowerCase('vi').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').trim();
+  const visibleSales = regionSales.filter(item => normalizeSaleName(item.ho_ten).includes(normalizeSaleName(saleSearch)));
   const activeSaleDepartments = useMemo(
     () => listActiveSaleDepartments(filterSalesByRegion(employees, regionFilter)),
     [employees, regionFilter],
@@ -134,7 +137,7 @@ export function CampaignDistributeModal({ customerIds, customerFilter, customerR
     // resolveDepartmentSaleNames chỉ giao với eligibleSales hiện có (roster
     // Dự án/Admin-scope đã áp dụng sẵn) — Department bulk-select KHÔNG được
     // bypass eligibility.
-    const names = resolveDepartmentSaleNames(visibleSales, dept);
+    const names = resolveDepartmentSaleNames(regionSales, dept);
     setSelectedSales(current => mergeRecipientNames(current, names));
     setDeptFeedback({ dept, matched: names.length });
   }
@@ -378,6 +381,7 @@ export function CampaignDistributeModal({ customerIds, customerFilter, customerR
               {!eligibility.blocked && mode !== 'none' && (
                 <div className="form-group">
                   <label className="form-label">Chọn Sale</label>
+                  <input className="form-input" style={{ marginBottom: 8 }} value={saleSearch} onChange={event => setSaleSearch(event.target.value)} placeholder="Tìm tên Sale" aria-label="Tìm tên Sale" />
                   {activeSaleRegions.length > 0 && (
                     <div style={{ marginBottom: 8 }}>
                       <select className="form-select" value={regionFilter} onChange={event => { setRegionFilter(event.target.value); setDeptFeedback(null); }} style={{ fontSize: 12.5 }}>
@@ -404,7 +408,7 @@ export function CampaignDistributeModal({ customerIds, customerFilter, customerR
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12, color: 'var(--text-muted)', marginBottom: 6 }}>
                     <span>
                       Đã chọn <strong>{selectedSales.length}</strong> Sale
-                      {hiddenSelectedCount > 0 && ` (${hiddenSelectedCount} đang ẩn bởi bộ lọc khu vực)`}
+                      {hiddenSelectedCount > 0 && ` (${hiddenSelectedCount} đang ẩn bởi bộ lọc)`}
                     </span>
                     {visibleSales.length > 0 && (
                       <button type="button" className="btn btn-ghost btn-sm" onClick={toggleAllVisible}>
@@ -413,7 +417,7 @@ export function CampaignDistributeModal({ customerIds, customerFilter, customerR
                     )}
                   </div>
                   <div style={{ maxHeight: 200, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 8 }}>
-                    {visibleSales.length === 0 && <div style={{ padding: 10, fontSize: 12, color: 'var(--text-muted)' }}>{regionFilter ? `Không có Sale nào thuộc khu vực "${regionFilter}" trong phạm vi Campaign này.` : 'Không có Sale nào đang hoạt động trong phạm vi Campaign này.'}</div>}
+                    {visibleSales.length === 0 && <div style={{ padding: 10, fontSize: 12, color: 'var(--text-muted)' }}>{saleSearch.trim() ? 'Không tìm thấy Sale phù hợp với tên và khu vực đã chọn.' : regionFilter ? `Không có Sale nào thuộc khu vực "${regionFilter}" trong phạm vi Campaign này.` : 'Không có Sale nào đang hoạt động trong phạm vi Campaign này.'}</div>}
                     {visibleSales.map(item => (
                       <div key={item.id_nhan_vien} style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '8px 12px', borderBottom: '1px solid var(--border)' }}>
                         <input type="checkbox" checked={selectedSales.includes(item.ho_ten)} onChange={() => toggleSale(item.ho_ten)} />
