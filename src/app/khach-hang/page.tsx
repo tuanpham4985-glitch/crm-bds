@@ -69,7 +69,10 @@ export default function KhachHangPage() {
   // fetchData). datasets dùng chung cho: dropdown filter ở đây, chọn Dataset
   // lúc Import Excel, và remediation gán Dataset cho batch cũ (Lịch sử Import).
   const [datasets, setDatasets] = useState<CrmDataset[]>([]);
-  const [datasetFilter, setDatasetFilter] = useState('');
+  const [datasetIds, setDatasetIds] = useState<string[]>([]);
+  const [datasetSearch, setDatasetSearch] = useState('');
+  const hasDatasetFilter = datasetIds.length > 0;
+  const datasetFilter = datasetIds.length === 1 ? datasetIds[0] : '';
   // CUSTOMER SOURCE — nguồn nghiệp vụ dùng để lọc nhanh nhóm data Marketing/Voucher.
   // Chỉ hiển thị cột Nguồn khi người dùng đã chọn một nguồn cụ thể.
   const customerSources = ['Marketing', 'Voucher'] as const;
@@ -227,7 +230,9 @@ export default function KhachHangPage() {
     nguon: '', nhu_cau: '', ghi_chu: '', sale_phu_trach: '', du_an: '',
   });
 
+  const listRequest = useRef(0);
   const fetchData = useCallback(async () => {
+    const requestId = ++listRequest.current;
     setLoading(true);
     try {
       const params = new URLSearchParams({ page: String(page), limit: String(limit) });
@@ -235,11 +240,13 @@ export default function KhachHangPage() {
       if (fromDate) params.set('from', fromDate);
       if (toDate) params.set('to', toDate);
       if (campaignStatus !== 'all') params.set('campaignStatus', campaignStatus);
-      if (datasetFilter) params.set('datasetId', datasetFilter);
+      for (const id of datasetIds) params.append('datasetIds', id);
       if (sourceFilter) params.set('nguon', sourceFilter);
       if (projectFilter) params.set('du_an', projectFilter);
       const res = await fetch(`/api/khach-hang?${params}`);
       const result = await res.json();
+      if (requestId !== listRequest.current) return;
+      if (!result.success) throw new Error(result.error || 'Không tải được danh sách khách hàng');
       if (result.success) {
         setData(result.data);
         setTotal(result.total);
@@ -253,10 +260,16 @@ export default function KhachHangPage() {
       }
     } catch (err) {
       console.error('Fetch error:', err);
+      if (requestId === listRequest.current) {
+        setData([]);
+        setFilteredTotal(0);
+        setSelectedIds(new Set());
+        setSelectAllMatching(false);
+      }
     } finally {
-      setLoading(false);
+      if (requestId === listRequest.current) setLoading(false);
     }
-  }, [page, search, fromDate, toDate, campaignStatus, datasetFilter, sourceFilter, projectFilter]);
+  }, [page, search, fromDate, toDate, campaignStatus, datasetIds, sourceFilter, projectFilter]);
 
   const fetchEmployees = useCallback(async () => {
     try {
@@ -305,7 +318,7 @@ export default function KhachHangPage() {
   // Range theo ĐÚNG cột STT của bảng đang hiển thị (search/ngày/Dataset/tab
   // Chưa-Đã vào Campaign) — KHÔNG phụ thuộc "page". Đổi filter -> STT đổi ->
   // range cũ không còn đúng nghĩa, phải reset.
-  useEffect(() => { setRangeFrom(''); setRangeTo(''); }, [search, fromDate, toDate, datasetFilter, sourceFilter, projectFilter, campaignStatus]);
+  useEffect(() => { setRangeFrom(''); setRangeTo(''); }, [search, fromDate, toDate, datasetIds, sourceFilter, projectFilter, campaignStatus]);
   useEffect(() => {
     if (pendingQuickRange === null || dataVersion <= pendingQuickRange.afterVersion || campaignStatus !== 'not_in_campaign') return;
     const count = Math.min(pendingQuickRange.count, filteredTotal);
@@ -342,7 +355,7 @@ export default function KhachHangPage() {
     if (search) params.set('search', search);
     if (fromDate) params.set('dateFrom', fromDate);
     if (toDate) params.set('dateTo', toDate);
-    if (datasetFilter) params.set('datasetId', datasetFilter);
+    for (const id of datasetIds) params.append('datasetIds', id);
     if (sourceFilter) params.set('nguon', sourceFilter);
     if (projectFilter) params.set('du_an', projectFilter);
     if (campaignStatus !== 'all') params.set('campaignStatus', campaignStatus);
@@ -354,7 +367,7 @@ export default function KhachHangPage() {
       })
       .catch(() => { if (!cancelled) setRangeCampaignPreview(null); });
     return () => { cancelled = true; };
-  }, [isAdmin, rangeReadyForPreview, rangeFromNumForPreview, rangeToNumForPreview, search, fromDate, toDate, datasetFilter, sourceFilter, projectFilter, campaignStatus]);
+  }, [isAdmin, rangeReadyForPreview, rangeFromNumForPreview, rangeToNumForPreview, search, fromDate, toDate, datasetIds, sourceFilter, projectFilter, campaignStatus]);
 
   // Load pipeline data in background để hiển thị trạng thái deal của mỗi KH
   useEffect(() => {
@@ -876,13 +889,25 @@ export default function KhachHangPage() {
     setSearchInput('');
     setFromDate('');
     setToDate('');
-    setDatasetFilter('');
+    changeDatasets([]);
     setSourceFilter('');
     setProjectFilter('');
     setPage(1);
   };
 
-  const hasFilters = searchInput || fromDate || toDate || datasetFilter || sourceFilter || projectFilter;
+  function changeDatasets(ids: string[]) {
+    listRequest.current += 1;
+    setDatasetIds(ids);
+    setSelectedIds(new Set());
+    setSelectAllMatching(false);
+    setRangeFrom('');
+    setRangeTo('');
+    setPendingQuickRange(null);
+    setLoading(true);
+    setPage(1);
+  }
+
+  const hasFilters = searchInput || fromDate || toDate || hasDatasetFilter || sourceFilter || projectFilter;
 
   // REMEDIATION — "Chọn khách: Từ x đến y" (Customer range, Admin-only).
   // Validate theo filteredTotal = số dòng của bảng đang hiển thị (cùng cột STT),
@@ -897,7 +922,7 @@ export default function KhachHangPage() {
     : null;
   const rangeScopeLabel = [
     campaignStatus === 'not_in_campaign' ? 'Chưa vào Campaign' : campaignStatus === 'in_campaign' ? 'Đã vào Campaign' : '',
-    datasetFilter ? (datasets.find(ds => ds.id === datasetFilter)?.name || 'Dataset đã chọn') : '',
+    hasDatasetFilter ? `${datasetIds.length} Dataset` : '',
     sourceFilter ? `Nguồn: ${sourceFilter}` : '',
     projectFilter ? `Dự án: ${duAnList.find(item => item.ten_du_an === projectFilter)?.ten_du_an || projectFilter}` : '',
     search || fromDate || toDate ? 'tìm kiếm/ngày' : '',
@@ -969,10 +994,10 @@ export default function KhachHangPage() {
               />
             </>
           )}
-          {(selectedIds.size > 0 || (isAdmin && selectAllMatching)) && (
+          {!loading && (selectedIds.size > 0 || (isAdmin && selectAllMatching)) && (
             <button className="btn btn-secondary" onClick={() => setShowCampaignModal(true)}>
               <Layers size={16} />
-              Tạo Campaign ({selectAllMatching ? total : selectedIds.size})
+              Tạo Campaign ({selectAllMatching ? filteredTotal : selectedIds.size})
             </button>
           )}
           {selectedIds.size > 0 && !selectAllMatching && (
@@ -1058,14 +1083,23 @@ export default function KhachHangPage() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%' }}>
             {datasets.length > 0 && <>
               <span style={{ fontSize: '0.8125rem', color: 'var(--text-label)', whiteSpace: 'nowrap' }}>Dataset</span>
-              <select
-                className="form-input" style={{ width: 'auto', minWidth: 180 }}
-                value={datasetFilter}
-                onChange={(e) => { setDatasetFilter(e.target.value); setPage(1); }}
-              >
-                <option value="">Tất cả Dataset</option>
-                {datasets.map(ds => <option key={ds.id} value={ds.id}>{ds.name}</option>)}
-              </select>
+              <details style={{ minWidth: 180 }}>
+                <summary className="form-input" style={{ cursor: 'pointer' }}>
+                  {datasetFilter ? datasets.find(ds => ds.id === datasetFilter)?.name ?? '1 Dataset đã chọn' : hasDatasetFilter ? `${datasetIds.length} Dataset đã chọn` : 'Tất cả Dataset'}
+                </summary>
+                <div style={{ padding: 8 }}>
+                  <input className="form-input" placeholder="Tìm Dataset" aria-label="Tìm Dataset" value={datasetSearch} onChange={e => setDatasetSearch(e.target.value)} />
+                  <button type="button" className="btn btn-ghost btn-sm" disabled={!hasDatasetFilter} onClick={() => changeDatasets([])}>Xóa chọn Dataset</button>
+                  <div style={{ maxHeight: 220, overflowY: 'auto' }}>
+                    {datasets.filter(ds => ds.name.toLowerCase().includes(datasetSearch.trim().toLowerCase())).map(ds => (
+                      <label key={ds.id} style={{ display: 'flex', gap: 8, padding: 5 }}>
+                        <input type="checkbox" checked={datasetIds.includes(ds.id)} onChange={e => changeDatasets(e.target.checked ? [...datasetIds, ds.id] : datasetIds.filter(id => id !== ds.id))} />
+                        {ds.name}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              </details>
             </>}
             <span style={{ fontSize: '0.8125rem', color: 'var(--text-label)', whiteSpace: 'nowrap', marginLeft: datasets.length > 0 ? 10 : 0 }}>Nguồn</span>
             <select
@@ -1082,12 +1116,7 @@ export default function KhachHangPage() {
                 lấy từ authority server, KHÔNG đếm số dòng đang render trên
                 trang. Khi "Tất cả Dataset" (datasetFilter rỗng), header phía
                 trên đã hiện tổng Customer master ({total}) — không lặp lại. */}
-            {datasetFilter && (
-              <span style={{ fontSize: '0.8125rem', color: 'var(--text-label)', fontWeight: 600, whiteSpace: 'nowrap' }}>
-                · {filteredTotal} khách
-              </span>
-            )}
-            {sourceFilter && (
+            {(hasDatasetFilter || sourceFilter || projectFilter) && (
               <span style={{ fontSize: '0.8125rem', color: 'var(--text-label)', fontWeight: 600, whiteSpace: 'nowrap' }}>
                 · {filteredTotal} khách
               </span>
@@ -1191,27 +1220,19 @@ export default function KhachHangPage() {
           </div>
         ) : (
           <>
-            {/* "Chọn tất cả N phù hợp bộ lọc" — chỉ Admin (bulk-add Campaign
-                theo filter là thao tác Admin-only, xem POST .../distribute).
-                Chỉ đề nghị khi đã tick hết trang HIỆN TẠI và còn nhiều hơn thế
-                (total > data.length) — tránh Admin tưởng nhầm "tick hết trang"
-                = "đã chọn hết toàn bộ kết quả lọc". CHỈ hiện khi campaignStatus
-                === 'all' — resolveCustomerIdsByFilter (server) không biết gì về
-                campaignStatus nên "total" ở đây là scope search/ngày, KHÔNG
-                phải scope của tab đang xem; hiện banner này khi đang ở tab
-                Đã/Chưa vào Campaign sẽ khiến Admin tưởng nhầm đang chọn đúng
-                tập đang xem trong khi thực ra chọn rộng hơn. */}
-            {campaignStatus === 'all' && isAdmin && allVisibleSelected && !selectAllMatching && total > data.length && (
+            {/* Cho phép chọn toàn bộ kết quả Dataset trực tiếp. Luồng hàng loạt
+                chỉ hiện tại tab Tất cả vì resolver không áp trạng thái Campaign. */}
+            {campaignStatus === 'all' && isAdmin && !selectAllMatching && (hasDatasetFilter || (allVisibleSelected && filteredTotal > data.length)) && (
               <div style={{ padding: '10px 16px', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', background: '#eff6ff', color: '#1d4ed8', fontSize: 13, borderBottom: '1px solid var(--border)' }}>
-                <span>Đã chọn {selectedIds.size} khách hàng trên trang này.</span>
+                {selectedIds.size > 0 && <span>Đã chọn {selectedIds.size} khách hàng trên trang này.</span>}
                 <button className="btn btn-ghost btn-sm" onClick={() => setSelectAllMatching(true)}>
-                  Chọn tất cả {total} khách hàng phù hợp với bộ lọc
+                  Chọn tất cả {filteredTotal} khách{hasDatasetFilter ? ` phù hợp trong ${datasetIds.length} Dataset` : ' phù hợp với bộ lọc'}
                 </button>
               </div>
             )}
             {isAdmin && selectAllMatching && (
               <div style={{ padding: '10px 16px', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', background: '#eff6ff', color: '#1d4ed8', fontSize: 13, borderBottom: '1px solid var(--border)' }}>
-                <span>Đã chọn <strong>{total}</strong> khách hàng (tất cả phù hợp với bộ lọc hiện tại).</span>
+                <span>Đã chọn <strong>{filteredTotal}</strong> khách hàng (tất cả phù hợp với bộ lọc hiện tại).</span>
                 <button className="btn btn-ghost btn-sm" onClick={() => setSelectAllMatching(false)}>
                   Bỏ chọn tất cả
                 </button>
@@ -1228,8 +1249,8 @@ export default function KhachHangPage() {
                     <th>Tên KH</th>
                     <th>SĐT</th>
                     <th>Email</th>
-                    {(sourceFilter || datasetFilter) && <th>Nguồn</th>}
-                    {(projectFilter || datasetFilter) && <th>Dự án</th>}
+                    {(sourceFilter || hasDatasetFilter) && <th>Nguồn</th>}
+                    {(projectFilter || hasDatasetFilter) && <th>Dự án</th>}
                     <th>Ngày tạo</th>
                     <th style={{ width: 140, textAlign: 'center' }}>Thao tác</th>
                   </tr>
@@ -1291,8 +1312,8 @@ export default function KhachHangPage() {
                           {kh.email || '—'}
                         </span>
                       </td>
-                      {(sourceFilter || datasetFilter) && <td>{kh.nguon || '—'}</td>}
-                      {(projectFilter || datasetFilter) && <td>{kh.du_an || '—'}</td>}
+                      {(sourceFilter || hasDatasetFilter) && <td>{kh.nguon || '—'}</td>}
+                      {(projectFilter || hasDatasetFilter) && <td>{kh.du_an || '—'}</td>}
                       <td>{formatDate(kh.ngay_tao)}</td>
                       <td>
                         <div className="flex items-center gap-2" style={{ justifyContent: 'center' }}>
@@ -2459,7 +2480,7 @@ export default function KhachHangPage() {
       {showCampaignModal && (
         <CampaignDistributeModal
           customerIds={selectAllMatching ? undefined : [...selectedIds]}
-          customerFilter={selectAllMatching ? { search, from: fromDate, to: toDate, nguon: sourceFilter || undefined, du_an: projectFilter || undefined, datasetId: datasetFilter || undefined, count: total } : undefined}
+          customerFilter={selectAllMatching ? { search, from: fromDate, to: toDate, nguon: sourceFilter || undefined, du_an: projectFilter || undefined, datasetIds: hasDatasetFilter ? datasetIds : undefined, count: filteredTotal } : undefined}
           employees={employees}
           projects={duAnList}
           isAdmin={isAdmin}
@@ -2470,7 +2491,7 @@ export default function KhachHangPage() {
 
       {showRangeCampaignModal && rangeValidation?.ok && (
         <CampaignDistributeModal
-          customerRange={{ from: rangeFromNum, to: rangeToNum, search, dateFrom: fromDate, dateTo: toDate, nguon: sourceFilter || undefined, du_an: projectFilter || undefined, datasetId: datasetFilter || undefined, campaignStatus, count: rangeValidation.count }}
+          customerRange={{ from: rangeFromNum, to: rangeToNum, search, dateFrom: fromDate, dateTo: toDate, nguon: sourceFilter || undefined, du_an: projectFilter || undefined, datasetIds: hasDatasetFilter ? datasetIds : undefined, campaignStatus, count: rangeValidation.count }}
           employees={employees}
           projects={duAnList}
           isAdmin={isAdmin}

@@ -74,8 +74,8 @@ test('resolveCustomerIdsByFilter: chỉ select field cần cho filter (id_khach_
   const fnStart = src.indexOf('export async function resolveCustomerIdsByFilter');
   assert.ok(fnStart >= 0);
   const fnBody = src.slice(fnStart, fnStart + 500);
-  assert.match(fnBody, /select:\s*\{\s*id_khach_hang: true, ten_KH: true, so_dien_thoai: true, email: true, ngay_tao: true\s*\}/);
-  assert.match(fnBody, /matchesCustomerBulkFilter\(/, 'phải reuse matchesCustomerBulkFilter, không viết lại logic filter trong hàm này');
+  assert.match(fnBody, /select:\s*\{\s*id_khach_hang: true\s*\}/);
+  assert.match(fnBody, /buildKhachHangFilterWhere\(/, 'phải reuse matchesCustomerBulkFilter, không viết lại logic filter trong hàm này');
 });
 
 test('resolveCustomerIdsByFilter: KHÔNG có cap/slice/limit nào trên kết quả — phải trả đủ toàn bộ id khớp filter dù có vài nghìn dòng (yêu cầu "3.366 customer" của task)', () => {
@@ -92,7 +92,7 @@ test('distribute route: nhánh customer_filter yêu cầu isCrmAdmin RIÊNG (ch�
   const src = readFileSync(resolve(DISTRIBUTE_ROUTE_PATH), 'utf8');
   const filterBranchStart = src.indexOf('body?.customer_filter');
   assert.ok(filterBranchStart >= 0);
-  const filterBranch = src.slice(filterBranchStart, filterBranchStart + 900);
+  const filterBranch = src.slice(filterBranchStart, src.indexOf('} else if (body?.customer_range', filterBranchStart));
   assert.match(filterBranch, /if\s*\(!isCrmAdmin\(user\)\)/, 'phải có gate isCrmAdmin RIÊNG cho nhánh customer_filter');
   assert.match(filterBranch, /status:\s*403/);
   assert.match(filterBranch, /resolveCustomerIdsByFilter\(/, 'phải resolve qua resolveCustomerIdsByFilter (DB), không tin id nào từ client cho đường này');
@@ -124,14 +124,14 @@ test('distribute route: auth chung (canManageCampaign) vẫn kiểm tra TRƯỚC
 
 test('khach-hang/page.tsx: banner "Chọn tất cả" (cả 2 trạng thái: gợi ý bật + đã bật) chỉ hiện cho Admin — feature chọn-tất-cả-theo-filter là Admin-only theo spec', () => {
   const src = readFileSync(resolve(PAGE_PATH), 'utf8');
-  assert.match(src, /isAdmin && allVisibleSelected && !selectAllMatching && total > data\.length/);
+  assert.match(src, /isAdmin && !selectAllMatching && \(hasDatasetFilter \|\| \(allVisibleSelected && filteredTotal > data\.length\)\)/);
   assert.match(src, /isAdmin && selectAllMatching/);
 });
 
 test('khach-hang/page.tsx: hiển thị đúng "Đã chọn X khách hàng" — X = selectedIds.size khi chọn theo trang, X = total khi đã bật chọn tất cả (KHÔNG bao giờ hiện total khi chưa bật chọn tất cả, tránh Admin tưởng nhầm)', () => {
   const src = readFileSync(resolve(PAGE_PATH), 'utf8');
   assert.match(src, /Đã chọn \{selectedIds\.size\} khách hàng trên trang này\./);
-  assert.match(src, /Đã chọn <strong>\{total\}<\/strong> khách hàng \(tất cả phù hợp với bộ lọc hiện tại\)\./);
+  assert.match(src, /Đã chọn <strong>\{filteredTotal\}<\/strong> khách hàng \(tất cả phù hợp với bộ lọc hiện tại\)\./);
 });
 
 test('khach-hang/page.tsx: fetchData() reset selectAllMatching mỗi khi filter/trang đổi — tránh giữ "chọn tất cả" lố sang 1 filter/trang khác', () => {
@@ -141,7 +141,7 @@ test('khach-hang/page.tsx: fetchData() reset selectAllMatching mỗi khi filter/
   // array (filter mới, cũng phải reset selectAllMatching khi đổi tab) —
   // KHÔNG bớt page/search/fromDate/toDate đã có. CUSTOMER DATASET thêm tiếp
   // datasetFilter cùng tinh thần.
-  const fetchEnd = src.indexOf('}, [page, search, fromDate, toDate, campaignStatus, datasetFilter]);');
+  const fetchEnd = src.indexOf('}, [page, search, fromDate, toDate, campaignStatus, datasetIds, sourceFilter, projectFilter]);');
   assert.ok(fetchStart >= 0 && fetchEnd > fetchStart);
   const fetchBody = src.slice(fetchStart, fetchEnd);
   assert.match(fetchBody, /setSelectAllMatching\(false\)/);
@@ -149,12 +149,12 @@ test('khach-hang/page.tsx: fetchData() reset selectAllMatching mỗi khi filter/
 
 test('khach-hang/page.tsx: nút "Tạo Campaign" hiện đúng số đã chọn (total khi selectAllMatching, selectedIds.size khi không) — CampaignDistributeModal nhận customerFilter (kèm count) thay cho customerIds khi ở chế độ chọn tất cả, và server tự resolve lại count thật (không tin count client) khi submit', () => {
   const src = readFileSync(resolve(PAGE_PATH), 'utf8');
-  assert.match(src, /Tạo Campaign \(\{selectAllMatching \? total : selectedIds\.size\}\)/);
+  assert.match(src, /Tạo Campaign \(\{selectAllMatching \? filteredTotal : selectedIds\.size\}\)/);
   const modalCallStart = src.indexOf('<CampaignDistributeModal');
   const modalCallEnd = src.indexOf('/>', modalCallStart);
   const modalCall = src.slice(modalCallStart, modalCallEnd);
   assert.match(modalCall, /customerIds=\{selectAllMatching \? undefined : \[\.\.\.selectedIds\]\}/);
-  assert.match(modalCall, /customerFilter=\{selectAllMatching \? \{ search, from: fromDate, to: toDate, datasetId: datasetFilter \|\| undefined, count: total \} : undefined\}/);
+  assert.match(modalCall, /customerFilter=\{selectAllMatching \? \{ search, from: fromDate, to: toDate, [^}]*datasetIds: hasDatasetFilter \? datasetIds : undefined, count: filteredTotal \} : undefined\}/);
 });
 
 // --- E. UI: CampaignDistributeModal — customerFilter wiring + kết quả "Đã tạo Campaign" ---

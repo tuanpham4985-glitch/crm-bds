@@ -48,9 +48,10 @@ export async function getDataset(id: string) {
  * dùng CHUNG pattern này (không N+1 dù dataset có hàng nghìn Customer). KHÔNG
  * throw khi Postgres CRM chưa bật — trang /khach-hang phải luôn render được.
  */
-export async function getDatasetMembershipCustomerRefs(datasetId: string): Promise<{ customer_id: string }[]> {
+export async function getDatasetMembershipCustomerRefs(datasetId: string | string[]): Promise<{ customer_id: string }[]> {
   if (!datasetId || !isPostgresEnabled('crm') || !process.env.DATABASE_URL) return [];
-  return prisma.customerDatasetMembership.findMany({ where: { dataset_id: datasetId }, select: { customer_id: true } });
+  const datasetScope = typeof datasetId === 'string' ? datasetId : { in: datasetId };
+  return prisma.customerDatasetMembership.findMany({ where: { dataset_id: datasetScope }, select: { customer_id: true } });
 }
 
 /**
@@ -61,7 +62,7 @@ export async function getDatasetMembershipCustomerRefs(datasetId: string): Promi
  */
 export async function filterByDataset<T extends { id_khach_hang: string }>(
   customers: readonly T[],
-  datasetId?: string,
+  datasetId?: string | string[],
 ): Promise<T[]> {
   if (!datasetId) return [...customers];
   const refs = await getDatasetMembershipCustomerRefs(datasetId);

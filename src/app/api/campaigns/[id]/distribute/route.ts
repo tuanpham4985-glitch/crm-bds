@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { parseDatasetIds } from '@/lib/dataset-filter';
 import { getDuAn, getNhanVien } from '@/lib/data-access';
 import { canManageCampaign, eligibleCampaignSales, getCrmSessionUser, isCrmAdmin } from '@/lib/crm-auth';
 import {
@@ -41,13 +42,16 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
         return NextResponse.json({ success: false, error: 'Chỉ Admin được thêm khách hàng theo bộ lọc (chọn tất cả)' }, { status: 403 });
       }
       const filterInput = body.customer_filter as Record<string, unknown>;
+      if (Array.isArray(filterInput)) return NextResponse.json({ success: false, error: 'Bộ lọc không hợp lệ' }, { status: 400 });
+      const datasetIds = parseDatasetIds(filterInput.datasetId, filterInput.datasetIds);
+      if (datasetIds === null) return NextResponse.json({ success: false, error: 'Dataset không hợp lệ' }, { status: 400 });
       customerIds = await resolveCustomerIdsByFilter({
         search: typeof filterInput.search === 'string' ? filterInput.search : undefined,
         from: typeof filterInput.from === 'string' ? filterInput.from : undefined,
         to: typeof filterInput.to === 'string' ? filterInput.to : undefined,
         nguon: typeof filterInput.nguon === 'string' ? filterInput.nguon : undefined,
         du_an: typeof filterInput.du_an === 'string' ? filterInput.du_an : undefined,
-        datasetId: typeof filterInput.datasetId === 'string' ? filterInput.datasetId : undefined,
+        datasetIds,
       });
     } else if (body?.customer_range && typeof body.customer_range === 'object') {
       // REMEDIATION — "Chọn khách: Từ [x] đến [y]" trên /khach-hang (Customer
@@ -63,6 +67,9 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
         return NextResponse.json({ success: false, error: 'Chỉ Admin được thêm khách hàng theo khoảng STT' }, { status: 403 });
       }
       const rangeInput = body.customer_range as Record<string, unknown>;
+      if (Array.isArray(rangeInput)) return NextResponse.json({ success: false, error: 'Khoảng khách không hợp lệ' }, { status: 400 });
+      const datasetIds = parseDatasetIds(rangeInput.datasetId, rangeInput.datasetIds);
+      if (datasetIds === null) return NextResponse.json({ success: false, error: 'Dataset không hợp lệ' }, { status: 400 });
       const resolvedRange = await resolveCustomerIdsByRange({
         from: Number(rangeInput.from),
         to: Number(rangeInput.to),
@@ -71,7 +78,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
         dateTo: typeof rangeInput.dateTo === 'string' ? rangeInput.dateTo : undefined,
         nguon: typeof rangeInput.nguon === 'string' ? rangeInput.nguon : undefined,
         du_an: typeof rangeInput.du_an === 'string' ? rangeInput.du_an : undefined,
-        datasetId: typeof rangeInput.datasetId === 'string' ? rangeInput.datasetId : undefined,
+        datasetIds,
         campaignStatus: parseCampaignStatusFilter(rangeInput.campaignStatus),
       });
       if ('error' in resolvedRange) {

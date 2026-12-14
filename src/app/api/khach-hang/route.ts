@@ -3,6 +3,7 @@ import { getDuAn, getKhachHang, findKhachHangById, getNhanVien, getPipeline, add
 import { canManageCustomer, canViewCustomer, customerDeleteBlockReason, getCrmSessionUser, isCrmAdmin, isDirectManager } from '@/lib/crm-auth';
 import { getCampaignMembershipCustomerRefs, getCampaignNamesByCustomerIds, getPrivateGroupCustomerRefs } from '@/lib/crm-funnel/campaign';
 import { getDatasetMembershipCustomerRefs } from '@/lib/crm-funnel/dataset';
+import { readDatasetIds } from '@/lib/dataset-filter';
 import { createManualCustomerWithGroupLink, DuplicatePhoneError, getPrivateGroupLinksForCustomers, getPrivateGroupMembersForGroups, getPrivateGroupsByIds, getPrivateGroupVisibleCustomerIdsForEmployee, GroupNotAllowedError, GroupSelectionRequiredError } from '@/lib/crm-funnel/private-group';
 import { buildCustomerGroupBadges } from '@/lib/private-group-auth';
 import { TransactionalCrmRequiredError } from '@/lib/crm-funnel/transactional-workflow';
@@ -30,7 +31,8 @@ export async function GET(request: NextRequest) {
     const to = searchParams.get('to') || '';
     const campaignStatusRaw = searchParams.get('campaignStatus') || 'all';
     const campaignStatus: CampaignStatusFilter = CAMPAIGN_STATUS_FILTERS.has(campaignStatusRaw) ? (campaignStatusRaw as CampaignStatusFilter) : 'all';
-    const datasetId = searchParams.get('datasetId') || '';
+    const datasetId = readDatasetIds(searchParams);
+    if (datasetId === null) return NextResponse.json({ success: false, error: 'Dataset không hợp lệ' }, { status: 400 });
     const page = parseInt(searchParams.get('page') || '1');
     const limit = parseInt(searchParams.get('limit') || '20');
 
@@ -93,7 +95,7 @@ export async function GET(request: NextRequest) {
           ? prisma.khachHang.count({ where: { AND: [baseWhere, { id_khach_hang: { in: [...membershipSet] } }] } })
           : Promise.resolve(0),
         prisma.khachHang.count({ where: filteredWhere }),
-        prisma.khachHang.findMany({ where: filteredWhere, orderBy: { ngay_tao: 'desc' }, skip: start, take: limit }),
+        prisma.khachHang.findMany({ where: filteredWhere, orderBy: [{ ngay_tao: 'desc' }, { id_khach_hang: 'asc' }], skip: start, take: limit }),
         privateGroupOnlyIds.length > 0
           ? prisma.khachHang.count({ where: { AND: [baseWhere, { id_khach_hang: { in: privateGroupOnlyIds } }] } })
           : Promise.resolve(0),

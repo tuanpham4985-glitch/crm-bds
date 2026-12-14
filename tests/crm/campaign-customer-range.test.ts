@@ -118,8 +118,8 @@ test('campaign.ts: resolveCustomerIdsByRange orderBy ngay_tao desc — KHÁC cre
   const fnStart = src.indexOf('export async function resolveCustomerIdsByRange');
   assert.ok(fnStart >= 0);
   const fnBody = src.slice(fnStart, src.indexOf('\n}', fnStart));
-  assert.match(fnBody, /orderBy:\s*\{\s*ngay_tao:\s*'desc'\s*\}/);
-  assert.match(fnBody, /matchesCustomerBulkFilter\(/, 'phải reuse matchesCustomerBulkFilter (KhachHang), không viết lại filter');
+  assert.match(fnBody, /orderBy:\s*\[\{\s*ngay_tao: 'desc'\s*\}, \{ id_khach_hang: 'asc' \}\]/);
+  assert.match(fnBody, /buildKhachHangFilterWhere\(/, 'dùng chung bộ lọc với danh sách Khách hàng');
   assert.match(fnBody, /resolveListRange\(/, 'phải reuse resolveListRange (utility thuần), không tự cắt mảng bằng slice thủ công');
   // Tab "Chưa/Đã vào Campaign" (campaignStatus) được áp vào range để STT bảng ==
   // "Từ x đến y" — CHỈ đọc tập customer_id đã có membership (cùng tiêu chí GET
@@ -136,7 +136,7 @@ test('campaign.ts: resolveCustomerIdsByRange chỉ select field cần cho filter
   const src = readFileSync(resolve(CAMPAIGN_LIB_PATH), 'utf8');
   const fnStart = src.indexOf('export async function resolveCustomerIdsByRange');
   const fnBody = src.slice(fnStart, fnStart + 800);
-  assert.match(fnBody, /select:\s*\{\s*id_khach_hang: true, ten_KH: true, so_dien_thoai: true, email: true, ngay_tao: true\s*\}/);
+  assert.match(fnBody, /select:\s*\{\s*id_khach_hang: true\s*\}/);
 });
 
 // --- E. Wiring: distribute route — customer_range branch, Admin-only ---
@@ -145,7 +145,7 @@ test('distribute route: nhánh customer_range yêu cầu isCrmAdmin RIÊNG (gi�
   const src = readFileSync(resolve(DISTRIBUTE_ROUTE_PATH), 'utf8');
   const branchStart = src.indexOf('body?.customer_range');
   assert.ok(branchStart >= 0);
-  const branch = src.slice(branchStart, branchStart + 1400);
+  const branch = src.slice(branchStart, src.indexOf('} else if (body?.membership_range', branchStart));
   assert.match(branch, /if\s*\(!isCrmAdmin\(user\)\)/);
   assert.match(branch, /status:\s*403/);
   assert.match(branch, /resolveCustomerIdsByRange\(/);
@@ -261,7 +261,7 @@ test('khach-hang/page.tsx: modal range dùng ĐÚNG CampaignDistributeModal có 
   assert.ok(modalCallStart >= 0);
   const modalCall = src.slice(modalCallStart, modalCallStart + 500);
   assert.match(modalCall, /<CampaignDistributeModal/);
-  assert.match(modalCall, /customerRange=\{\{ from: rangeFromNum, to: rangeToNum, search, dateFrom: fromDate, dateTo: toDate, datasetId: datasetFilter \|\| undefined, campaignStatus, count: rangeValidation\.count \}\}/);
+  assert.match(modalCall, /customerRange=\{\{ from: rangeFromNum, to: rangeToNum, search, dateFrom: fromDate, dateTo: toDate, [^}]*datasetIds: hasDatasetFilter \? datasetIds : undefined, campaignStatus, count: rangeValidation\.count \}\}/);
 });
 
 test('khach-hang/page.tsx: range state (rangeFrom/rangeTo) reset khi search/fromDate/toDate đổi — KHÔNG reset khi chỉ đổi "page" (range không phải theo trang, không phụ thuộc pagination)', () => {

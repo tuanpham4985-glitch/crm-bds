@@ -6,7 +6,8 @@
 import { prisma } from '../db/client';
 import { isPostgresEnabled } from '../db/feature-flags';
 import { assertTransactionalCrm } from './transactional-workflow';
-import { matchesCustomerBulkFilter, type CustomerBulkFilter } from '../khach-hang-bulk-filter';
+import type { CustomerBulkFilter } from '../khach-hang-bulk-filter';
+import { buildKhachHangFilterWhere } from '../khach-hang-list-query';
 import { filterByDataset } from './dataset';
 import { matchesMembershipQueueFilter, resolveMembershipRange, type MembershipQueueFilter } from '../campaign-cskh-range';
 import { resolveListRange } from '../list-range';
@@ -292,23 +293,23 @@ export async function hasCampaignCskhAccess(user: { id_nhan_vien: string; ho_ten
  * "Chọn tất cả N khách hàng phù hợp bộ lọc" (bulk add vào Campaign từ
  * /khach-hang, dataset có thể vài nghìn dòng) — resolve id THẲNG từ DB theo
  * đúng bộ lọc Admin đang xem, để client KHÔNG PHẢI gửi hàng nghìn
- * id/Customer object lên server. Chỉ lấy field cần cho matchesCustomerBulkFilter
- * (không load nguyên KhachHang) — nhẹ ngay cả với vài nghìn dòng.
+ * id/Customer object lên server. Dùng chung điều kiện SQL với bảng và chỉ lấy ID.
  */
 export async function resolveCustomerIdsByFilter(filter: CustomerBulkFilter): Promise<string[]> {
   assertTransactionalCrm();
   const customers = await prisma.khachHang.findMany({
-    select: { id_khach_hang: true, ten_KH: true, so_dien_thoai: true, email: true, ngay_tao: true, nguon: true, du_an: true },
+    where: buildKhachHangFilterWhere(filter),
+    orderBy: [{ ngay_tao: 'desc' }, { id_khach_hang: 'asc' }],
+    select: { id_khach_hang: true },
   });
-  const matched = customers.filter(customer => matchesCustomerBulkFilter(customer, filter));
-  const scoped = await filterByDataset(matched, filter.datasetId);
+  const scoped = await filterByDataset(customers, filter.datasetIds ?? filter.datasetId);
   return scoped.map(customer => customer.id_khach_hang);
 }
 
 export interface CustomerRangeSelection {
   /** Vị trí (STT), 1-indexed, inclusive — KHÔNG phải ngày, cố ý tách tên
    * khỏi CustomerBulkFilter.from/to (đó LÀ ngày) để tránh đụng field khi
-   * gọi matchesCustomerBulkFilter bên dưới. */
+   * tạo bộ lọc ngày bên dưới. */
   from: number;
   to: number;
   search?: string;
@@ -318,6 +319,7 @@ export interface CustomerRangeSelection {
    * TRƯỚC KHI tính STT/range (xem filterByDataset) — "Từ x đến y" khi có
    * Dataset là vị trí trong tập ĐÃ lọc theo Dataset, không phải toàn bộ. */
   datasetId?: string;
+  datasetIds?: string[];
   /** Tab "Chưa vào Campaign"/"Đã vào Campaign" đang bật trên /khach-hang —
    * thu hẹp range về ĐÚNG tập bảng đang hiển thị, để STT trên bảng và "Từ x
    * đến y" luôn là CÙNG một số (trước đây range bỏ qua tab này -> lệch STT,
@@ -336,20 +338,19 @@ export interface CustomerRangeSelection {
  * chỉ tình cờ tái dùng chung 1 utility toán học resolveListRange).
  *
  * orderBy PHẢI khớp CHÍNH XÁC thứ tự GET /api/khach-hang đang hiển thị —
- * ngay_tao desc, đúng PostgresCustomerRepository.findAll() (customer.repo.ts,
- * KHÔNG đổi ở đây) — nếu 2 nơi lệch order, "STT 301-500 trên UI" sẽ không
+ * ngay_tao desc, rồi id_khach_hang asc — nếu 2 nơi lệch order, "STT 301-500 trên UI" sẽ không
  * còn khớp "STT 301-500 server resolve", phá vỡ đúng bất biến deterministic
- * ordering. Chỉ select field cần cho matchesCustomerBulkFilter — không load
- * nguyên KhachHang, nhẹ cả với vài nghìn dòng (3.000+).
+ * ordering. Chỉ select ID sau khi áp bộ lọc SQL.
  */
 export async function resolveCustomerIdsByRange(selection: CustomerRangeSelection): Promise<{ customerIds: string[] } | { error: string }> {
   assertTransactionalCrm();
+  const filter = { search: selection.search, from: selection.dateFrom, to: selection.dateTo, nguon: selection.nguon, du_an: selection.du_an };
   const customers = await prisma.khachHang.findMany({
-    orderBy: { ngay_tao: 'desc' },
-    select: { id_khach_hang: true, ten_KH: true, so_dien_thoai: true, email: true, ngay_tao: true, nguon: true, du_an: true },
+    where: buildKhachHangFilterWhere(filter),
+    orderBy: [{ ngay_tao: 'desc' }, { id_khach_hang: 'asc' }],
+    select: { id_khach_hang: true },
   });
-  const filter: CustomerBulkFilter = { search: selection.search, from: selection.dateFrom, to: selection.dateTo, nguon: selection.nguon, du_an: selection.du_an };
-  const datasetScoped = await filterByDataset(customers.filter(customer => matchesCustomerBulkFilter(customer, filter)), selection.datasetId);
+  const datasetScoped = await filterByDataset(customers, selection.datasetIds ?? selection.datasetId);
   const campaignStatus = selection.campaignStatus || 'all';
   let orderedFiltered = datasetScoped;
   if (campaignStatus !== 'all') {

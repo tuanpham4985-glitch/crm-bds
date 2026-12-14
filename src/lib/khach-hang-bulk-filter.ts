@@ -19,6 +19,7 @@ export interface CustomerBulkFilter {
    * resolveCustomerIdsByFilter/resolveCustomerIdsByRange) qua filterByDataset
    * (dataset.ts) vì cần query DB — giữ hàm này thuần/đồng bộ. */
   datasetId?: string;
+  datasetIds?: string[];
 }
 
 export function matchesCustomerBulkFilter(

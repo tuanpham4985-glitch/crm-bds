@@ -205,8 +205,8 @@ test('campaign.ts: resolveCustomerIdsByFilter áp dụng filterByDataset SAU mat
   const fnStart = src.indexOf('export async function resolveCustomerIdsByFilter');
   const fnEnd = src.indexOf('\n}', fnStart);
   const fnBody = src.slice(fnStart, fnEnd);
-  assert.match(fnBody, /matchesCustomerBulkFilter\(/);
-  assert.match(fnBody, /filterByDataset\(matched, filter\.datasetId\)/);
+  assert.match(fnBody, /buildKhachHangFilterWhere\(/);
+  assert.match(fnBody, /filterByDataset\(customers, filter\.datasetIds \?\? filter\.datasetId\)/);
   assert.doesNotMatch(fnBody, /\.slice\(|take:|limit/i);
 });
 
@@ -217,7 +217,7 @@ test('campaign.ts: resolveCustomerIdsByRange áp dụng filterByDataset TRƯỚC
   const resolveListRangeIdx = src.indexOf('resolveListRange(', fnStart);
   assert.ok(filterByDatasetIdx > fnStart && resolveListRangeIdx > filterByDatasetIdx, 'filterByDataset phải chạy TRƯỚC resolveListRange (thu hẹp tập rồi mới cắt theo vị trí)');
   const fnBody = src.slice(fnStart, src.indexOf('\n}', fnStart));
-  assert.match(fnBody, /orderBy:\s*\{\s*ngay_tao:\s*'desc'\s*\}/, 'order vẫn phải giữ nguyên ngay_tao desc — Dataset chỉ thu hẹp tập, không đổi thứ tự');
+  assert.match(fnBody, /orderBy:\s*\[\{\s*ngay_tao: 'desc'\s*\}, \{ id_khach_hang: 'asc' \}\]/, 'order vẫn phải giữ nguyên ngay_tao desc — Dataset chỉ thu hẹp tập, không đổi thứ tự');
   assert.doesNotMatch(fnBody, /prisma\.campaignMembership|telesale_id|assignment_status/, 'không đụng telesale/assignment của CampaignMembership — chỉ lọc theo tab Chưa/Đã vào Campaign');
 });
 
@@ -237,26 +237,26 @@ test('distribute route: nhánh customer_filter forward datasetId (string) vào r
   const filterBranchStart = src.indexOf('body?.customer_filter');
   const filterBranchEnd = src.indexOf('} else if (body?.customer_range', filterBranchStart);
   const filterBranch = src.slice(filterBranchStart, filterBranchEnd);
-  assert.match(filterBranch, /datasetId:\s*typeof filterInput\.datasetId === 'string' \? filterInput\.datasetId : undefined,/);
+  assert.match(filterBranch, /parseDatasetIds\(filterInput\.datasetId, filterInput\.datasetIds\)[\s\S]*?datasetIds,/);
 
   const rangeBranchStart = src.indexOf('body?.customer_range');
   const rangeBranchEnd = src.indexOf('} else if (body?.membership_range', rangeBranchStart);
   const rangeBranch = src.slice(rangeBranchStart, rangeBranchEnd);
-  assert.match(rangeBranch, /datasetId:\s*typeof rangeInput\.datasetId === 'string' \? rangeInput\.datasetId : undefined,/);
+  assert.match(rangeBranch, /parseDatasetIds\(rangeInput\.datasetId, rangeInput\.datasetIds\)[\s\S]*?datasetIds,/);
 });
 
 test('CampaignDistributeModal.tsx: customerFilter/customerRange props có datasetId optional, forward đúng vào body customer_filter/customer_range khi submit', () => {
   const src = readFileSync(resolve(MODAL_PATH), 'utf8');
-  assert.match(src, /customerFilter\?:\s*\{[^}]*datasetId\?:\s*string[^}]*\}/);
-  assert.match(src, /customerRange\?:\s*\{[^}]*datasetId\?:\s*string[^}]*\}/);
-  assert.match(src, /customer_filter:\s*\{[^}]*datasetId:\s*customerFilter\.datasetId[^}]*\}/);
-  assert.match(src, /customer_range:\s*\{[^}]*datasetId:\s*customerRange\.datasetId[^}]*\}/);
+  assert.match(src, /customerFilter\?:\s*\{[^}]*datasetIds\?:\s*string\[\][^}]*\}/);
+  assert.match(src, /customerRange\?:\s*\{[^}]*datasetIds\?:\s*string\[\][^}]*\}/);
+  assert.match(src, /customer_filter:\s*\{[^}]*datasetIds:\s*customerFilter\.datasetIds[^}]*\}/);
+  assert.match(src, /customer_range:\s*\{[^}]*datasetIds:\s*customerRange\.datasetIds[^}]*\}/);
 });
 
 test('khach-hang/page.tsx: cả 2 lời gọi CampaignDistributeModal (selectAllMatching + Customer Range) đều forward datasetFilter hiện tại (|| undefined khi rỗng) — filter Dataset đang xem được áp dụng đúng khi tạo Campaign từ bộ lọc/range', () => {
   const src = readFileSync(resolve(PAGE_PATH), 'utf8');
-  assert.match(src, /customerFilter=\{selectAllMatching \? \{ search, from: fromDate, to: toDate, datasetId: datasetFilter \|\| undefined, count: total \} : undefined\}/);
-  assert.match(src, /customerRange=\{\{ from: rangeFromNum, to: rangeToNum, search, dateFrom: fromDate, dateTo: toDate, datasetId: datasetFilter \|\| undefined, campaignStatus, count: rangeValidation\.count \}\}/);
+  assert.match(src, /customerFilter=\{selectAllMatching \? \{ search, from: fromDate, to: toDate, [^}]*datasetIds: hasDatasetFilter \? datasetIds : undefined, count: filteredTotal \} : undefined\}/);
+  assert.match(src, /customerRange=\{\{ from: rangeFromNum, to: rangeToNum, search, dateFrom: fromDate, dateTo: toDate, [^}]*datasetIds: hasDatasetFilter \? datasetIds : undefined, campaignStatus, count: rangeValidation\.count \}\}/);
 });
 
 // --- G. Backfill remediation: preflight/apply idempotent, chỉ Customer ĐƯỢC TẠO bởi đúng batch đã chọn ---

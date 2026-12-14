@@ -35,7 +35,7 @@ test('route.ts: "total" tính trên baseWhere (KHÔNG gồm campaignStatus/datas
 
 test('route.ts: "filteredTotal" tính trên filteredWhere (baseWhere + campaignStatus + datasetId) — đúng field paginatedData thực sự trả về', () => {
   assert.match(routeSrc, /prisma\.khachHang\.count\(\{ where: filteredWhere \}\)/);
-  assert.match(routeSrc, /prisma\.khachHang\.findMany\(\{ where: filteredWhere, orderBy: \{ ngay_tao: 'desc' \}, skip: start, take: limit \}\)/);
+  assert.match(routeSrc, /prisma\.khachHang\.findMany\(\{ where: filteredWhere, orderBy: \[\{\s*ngay_tao: 'desc'\s*\}, \{ id_khach_hang: 'asc' \}\], skip: start, take: limit \}\)/);
 });
 
 test('route.ts: campaignStatus="in_campaign"/"not_in_campaign" dịch đúng sang id_khach_hang in/notIn membershipSet — mirror matchesCampaignStatusFilter cũ', () => {
@@ -61,10 +61,10 @@ test('route.ts: paginatedData map qua toKhachHang() (reuse mapper của Postgres
   assert.match(routeSrc, /paginatedData = rows\.map\(toKhachHang\);/);
 });
 
-test('route.ts: deterministic order — orderBy ngay_tao desc, ĐÚNG orderBy PostgresCustomerRepository.findAll() hiện có (không đổi thứ tự quan sát được so với trước khi Batch 2)', () => {
+test('route.ts: sort by creation time and break ties by customer ID', () => {
   const repoSrc = readFileSync(resolve('src/lib/repository/postgresql/customer.repo.ts'), 'utf8');
   assert.match(repoSrc, /orderBy: \{ ngay_tao: 'desc' \}/, 'PostgresCustomerRepository.findAll() phải vẫn orderBy ngay_tao desc — nếu đổi, route.ts Batch 2 cũng phải đổi theo để không lệch thứ tự');
-  assert.match(routeSrc, /orderBy: \{ ngay_tao: 'desc' \}/);
+  assert.match(routeSrc, /orderBy: \[\{ ngay_tao: 'desc' \}, \{ id_khach_hang: 'asc' \}\]/);
 });
 
 test('route.ts: campaignByCustomer/privateGroupByCustomer enrichment KHÔNG đổi — vẫn chỉ query cho paginatedData (trang hiện tại), tái dùng nguyên code cũ bất kể nguồn PG hay GS', () => {
@@ -79,7 +79,7 @@ test('SECURITY REGRESSION: findMany (dòng trả về client) VÀ count (total/f
   // AND của [visibility, filter], KHÔNG có cách nào skip/take chạy trên 1 where
   // KHÔNG có visibility rồi lọc lại sau).
   assert.match(routeSrc, /const filteredWhere = extraConditions\.length > 0 \? \{ AND: \[baseWhere, \.\.\.extraConditions\] \} : baseWhere;/);
-  assert.match(routeSrc, /prisma\.khachHang\.findMany\(\{ where: filteredWhere, orderBy: \{ ngay_tao: 'desc' \}, skip: start, take: limit \}\)/);
+  assert.match(routeSrc, /prisma\.khachHang\.findMany\(\{ where: filteredWhere, orderBy: \[\{\s*ngay_tao: 'desc'\s*\}, \{ id_khach_hang: 'asc' \}\], skip: start, take: limit \}\)/);
   // Không có filter/slice/JS nào áp dụng LÊN rows SAU khi Prisma trả về, TRƯỚC
   // khi map qua toKhachHang() — nếu có nghĩa là đang "lọc lại sau" (chính
   // pattern bị cấm).
